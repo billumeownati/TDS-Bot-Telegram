@@ -1,0 +1,21 @@
+# Secrets and personal state: never commit these.
+.env
+.env.*
+!.env.example
+data/
+workspace/
+*.session
+*.session-journal
+.claude/settings.local.json
+
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

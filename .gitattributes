@@ -1,0 +1,4 @@
+# LF everywhere: CRLF breaks deploy/setup.sh on the Linux VM.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
