@@ -206,3 +206,6 @@ PYTHONIOENCODING=utf-8 uv run python tests/test_llm.py
 The tests are offline. They use a scripted LLM, a fake Telegram, a fake GA6 server, and mocked GitHub and Gemini
 endpoints. See `CLAUDE.md` for the design rules: the two assignments stay separate, no second Telegram
 connection, secrets handling, and LF line endings.
+
+## License
+MIT. See [LICENSE](LICENSE).
