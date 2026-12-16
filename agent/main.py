@@ -14,6 +14,7 @@ from telethon.sessions import StringSession
 
 from .config import Config, load_config
 from .ga6 import Ga6AuthError, Ga6Client
+from .ga6_save import AutoSave
 from .gateway import IST, Msg, TelethonGateway
 from .llm import LLMRouter, aipipe_usage
 from .runner import Runner
@@ -168,6 +169,7 @@ async def amain() -> None:
     async def ga6_watch() -> None:
         """Check GA6 like the exam page does; start a run when a chart opens and is not yet full marks."""
         client = Ga6Client(cfg)
+        saver = AutoSave(cfg, guard)
         window, n, last_trig, fails = None, 0, 0.0, 0
         while True:
             try:
@@ -215,6 +217,14 @@ async def amain() -> None:
             elif window is not None:
                 log.info("ga6: chart window %s closed", window)
                 window = None
+            # A chart submit alone is not the official score: press Check all and Save on the exam page.
+            note = await saver.tick(float(st.get("score") or 0))
+            if note:
+                log.info("ga6: %s", note)
+                try:
+                    await gw.report(note)
+                except Exception:
+                    log.exception("report failed")
             await asyncio.sleep(cfg.ga6_poll_s)
 
     # Catch up: a recent unanswered bot message (e.g. we restarted mid-task).

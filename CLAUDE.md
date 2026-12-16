@@ -24,6 +24,7 @@ their own `.env`; nothing personal belongs in this repo.
 | `agent/gateway.py`, `agent/fake.py` | Telegram access (only "bot" and "group"); in-memory fake for tests |
 | `agent/safety.py` | `SecretGuard`: blocks secrets in messages/files; stricter `check_public` for GitHub |
 | `agent/ga6.py`, `agent/github.py` | GA6 client + headless chart browser; one-commit GitHub publisher |
+| `agent/ga6_save.py` | Check all + Save on the exam page (the official score); plain code, not an LLM tool |
 | `agent/config.py` | Settings from `.env` (secrets never go into `os.environ`) |
 | `agent/selftest.py` | Real-LLM check against a simulated bot (`--google` / `--claude` force a fallback) |
 | `deploy/` | `setup.sh` (VM install), `tds-agent.service`, `upload.ps1` / `upload.sh` |
@@ -33,6 +34,8 @@ their own `.env`; nothing personal belongs in this repo.
 - **GA6 and Telegram stay separate.** Separate prompts, tool lists, notes files (`notes.md` / `notes-ga6.md`)
   and lanes. Putting GA6 instructions into Telegram runs once made the model skip Telegram tasks as "not GA6".
   Never let a change for one leak into the other's prompt or tools.
+- **A GA6 Save must never lose marks.** Only the latest Save counts, so `ga6_save.py` compares the outgoing
+  request with the previous save and drops it if a mark or answer would go. Keep that guard.
 - **Never open a second Telegram connection with the service's login while it runs.** Telegram then delivers
   new messages to the other connection and the service goes deaf. To test, send `/test_agent` from a phone.
 - **The agent must not change recorded answers.** `send_message` refuses `/answer <task> ...` when that task

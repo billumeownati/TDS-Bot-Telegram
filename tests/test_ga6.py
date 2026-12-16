@@ -43,6 +43,59 @@ CHART = """<!doctype html><html><head><title>Your chart</title></head><body>
 </script></body></html>"""
 
 
+CHART_Q, REVIEW_Q = "q-night-chart-server", "q-funny-singing-review-server"
+# The fake exam server: chart best score, what the page's Check finds for the review question, saves received.
+EXAM = {"score": 0, "review": 0.5, "history": [], "saves": [], "history_status": 200}
+
+# The parts of the real exam page that Check and Save go through.
+EXAM_PAGE = """<!doctype html><html><head><title>GA6</title><style>.d-none{display:none}</style></head><body>
+<button class="check-action d-none">Check all</button><button class="save-action d-none">Save</button>
+<div id="notification"></div>
+<form id="exam-form" onsubmit="return false">
+  <input name="q-night-chart-server"><input type="hidden" name="q-funny-singing-review-server">
+</form>
+<button type="button" class="check-action">Check all</button><button type="button" class="save-action" disabled>Save</button>
+<div id="submission-status"></div>
+<script>
+const user = JSON.parse(localStorage.getItem('user') || 'null');
+const form = document.getElementById('exam-form'), out = document.getElementById('submission-status');
+let scores = {};
+async function grade() {
+  const q = new URLSearchParams({email: user.email, quizSign: user.quizSign, questionId: 'q-night-chart-server'});
+  const st = await (await fetch('/night-chart-status?' + q)).json();
+  scores = {'q-night-chart-server': st.score, 'q-funny-singing-review-server': %s};
+}
+if (user) (async () => {
+  const r = await fetch('/filter?quiz=tds-2026-09-ga6&history=1&email=' + encodeURIComponent(user.email),
+                        {headers: {Authorization: 'Bearer ' + user.quizSign}});
+  const latest = r.ok && (await r.json()).data[0];
+  if (latest) {
+    const b = document.createElement('button');
+    b.className = 'load-answers'; b.dataset.index = '0'; b.textContent = 'Reload';
+    b.onclick = () => { for (const [k, v] of Object.entries(latest.result.answers)) if (form.elements[k]) form.elements[k].value = v; };
+    document.getElementById('notification').appendChild(b);
+  }
+  document.querySelectorAll('.save-action').forEach(x => x.disabled = false);
+})();
+document.querySelectorAll('.check-action').forEach(b => b.onclick = async () => {
+  b.disabled = true; b.innerHTML = '<span class="spinner-border"></span>';
+  await grade();
+  b.disabled = false; b.textContent = 'Check all';
+});
+document.querySelectorAll('.save-action').forEach(b => b.onclick = async () => {
+  out.innerHTML = '<span class="spinner-border"></span>';
+  try {
+    await grade();
+    const total = Object.values(scores).reduce((a, v) => a + v, 0);
+    const r = await fetch('./submit', {method: 'POST', body: JSON.stringify({answers: Object.fromEntries(new FormData(form)),
+      scores, total, max: 2, quiz: 'tds-2026-09-ga6', email: user.email, quizSign: user.quizSign})});
+    const saved = await r.json();
+    out.textContent = 'Saved: ' + saved.total + ' / ' + saved.max;
+  } catch (e) { out.textContent = 'Save failed: ' + e; }
+});
+</script></body></html>"""
+
+
 class GA6(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -60,10 +113,17 @@ class GA6(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/tds-2026-09-ga6":
+            return self._send(200, EXAM_PAGE % EXAM["review"], "text/html")
+        if u.path == "/filter":
+            if self.headers.get("Authorization") != f"Bearer {SIGN}" or q.get("email") != EMAIL:
+                return self._send(403, {"error": "bad sign"})
+            return self._send(EXAM["history_status"], {"data": EXAM["history"]})
         if not self._authed(q):
             return self._send(403, {"error": "bad sign"})
         if u.path == "/night-chart-status":
-            return self._send(200, {"active": True, "deadline": "2026-12-13T03:30:00.000Z", "score": 0, "history": []})
+            return self._send(200, {"active": True, "deadline": "2026-12-13T03:30:00.000Z", "score": EXAM["score"],
+                                    "history": []})
         if u.path == "/questionData":
             blob = base64.b64encode(json.dumps(VALUES).encode()).decode()
             return self._send(200, CHART % (ASSIGNMENT, blob), "text/html")
@@ -73,6 +133,11 @@ class GA6(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not self._authed(body):
             return self._send(403, {"error": "bad sign"})
+        if self.path == "/submit":
+            EXAM["saves"].append(body)
+            EXAM["history"].insert(0, {"total": body["total"], "max": body["max"], "time": len(EXAM["saves"]),
+                                       "scores": body["scores"], "result": {"answers": body["answers"]}})
+            return self._send(200, {"total": body["total"], "max": body["max"], "time": 1, "scores": body["scores"]})
         sha = body["url"].split("/blob/")[1].split("/")[0]
         files = COMMITS.get(sha, {})
         if "README.md" not in files or "extract.txt" not in files:
@@ -254,10 +319,66 @@ async def test_telegram_run_has_no_ga6():
     print("ok  Telegram runs get no GA6 tools or instructions")
 
 
+async def test_check_and_save():
+    """The official score is the latest page Save, so it must add the chart mark and never lose another one."""
+    from agent.ga6_save import AutoSave, SaveRefused, check_and_save
+
+    cfg = load_config()
+    guard = SecretGuard(cfg.secrets, cfg.workspace, cfg.private)
+    earlier = {"total": 0.5, "max": 2, "time": 0, "scores": {REVIEW_Q: 0.5},
+               "result": {"answers": {REVIEW_Q: "receipt-1", CHART_Q: ""}}}
+
+    def reset(**kw):
+        EXAM.update({"score": 1, "review": 0.5, "history": [earlier], "saves": [], "history_status": 200, **kw})
+
+    async def refused(why: str):
+        try:
+            await check_and_save(cfg, guard)
+            raise AssertionError("saved anyway")
+        except SaveRefused as e:
+            assert why in str(e), e
+        assert not EXAM["saves"], EXAM["saves"]
+
+    reset()
+    plan = await check_and_save(cfg, guard, dry_run=True)
+    assert plan == {"dry_run": True, "chart": 1, "total": 1.5, "max": 2} and not EXAM["saves"], plan
+    done = await check_and_save(cfg, guard)
+    assert done == {"chart": 1, "total": 1.5, "max": 2}, done
+    assert EXAM["saves"][0]["answers"][REVIEW_Q] == "receipt-1", "latest save's answers must be reloaded"
+
+    reset(review=0)
+    await refused(REVIEW_Q)  # would lower another question's mark
+    reset(history=[{**earlier, "result": {"answers": {"q-gone": "kept"}}}])
+    await refused("q-gone")  # would empty a saved answer
+    reset(history_status=500)
+    await refused("save history")  # cannot compare, so do not save
+
+    reset()
+    state = cfg.data_dir / "ga6-saved.json"
+    state.unlink(missing_ok=True)
+    auto = AutoSave(cfg, guard)
+    assert await auto.tick(0) is None and not EXAM["saves"]
+    note = await auto.tick(1)
+    assert "Check and Save done" in note and len(EXAM["saves"]) == 1, note
+    assert await auto.tick(1) is None and await AutoSave(cfg, guard).tick(1) is None and len(EXAM["saves"]) == 1
+
+    state.unlink()
+    assert await AutoSave(cfg, guard).tick(1) is None and len(EXAM["saves"]) == 1, "already in the latest save"
+
+    state.unlink()
+    reset(history_status=500)
+    warn = await AutoSave(cfg, guard).tick(1)
+    assert warn.startswith("⚠️") and "press Check all and Save" in warn and not EXAM["saves"], warn
+    assert EMAIL not in warn and "FAKEsignature" not in warn
+    EXAM.update(score=0, history=[], history_status=200)
+    print("ok  GA6 Check and Save: adds the chart mark, keeps other marks, refuses when unsure, saves once")
+
+
 async def main():
     unit_checks()
     await test_telegram_run_has_no_ga6()
     await test_chart_flow()
+    await test_check_and_save()
     print("ALL GA6 TESTS PASSED")
 
 
