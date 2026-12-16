@@ -33,6 +33,7 @@ class Config:
     ga6_email: str = ""
     ga6_quiz_sign: str = ""
     ga6_poll_s: int = 30
+    ga6_quiz: str = "tds-2026-09-ga6"
     github_token: str = ""
     github_repo: str = ""
     github_branch: str = "main"
@@ -116,6 +117,7 @@ def load_config(require_llm: bool = True, require_tg: bool = True) -> Config:
         ga6_email=get("GA6_EMAIL"),
         ga6_quiz_sign=get("GA6_QUIZSIGN"),
         ga6_poll_s=max(15, int(get("GA6_POLL_S", "30"))),
+        ga6_quiz=get("GA6_QUIZ", "tds-2026-09-ga6"),
         github_token=get("GITHUB_TOKEN"),
         github_repo=get("GITHUB_REPO").removeprefix("https://github.com/").strip("/"),
         github_branch=get("GITHUB_BRANCH", "main"),

@@ -40,6 +40,7 @@ accounts and keys:
 | `agent/gateway.py` | Telegram access, limited to the bot and your P2 group |
 | `agent/safety.py` | Blocks your keys, session, `.env` or outside files from being sent; blocks GA6 links, tokens or emails from being published |
 | `agent/ga6.py`, `agent/github.py` | GA6 status and submit client, headless chart browser; one-commit GitHub publishing |
+| `agent/ga6_save.py` | Presses Check all and Save on the exam page after the chart score goes up |
 | `agent/login.py`, `agent/list_chats.py` | One-time Telegram login; find your group's id |
 | `agent/selftest.py` | End-to-end check against a simulated bot, using your real LLM key |
 | `deploy/` | VM installer, systemd unit, upload scripts (Windows and macOS/Linux) |
@@ -130,6 +131,15 @@ the exam page does.
 When a chart opens, you get a 🟠 note. After the run, a `📊 GA6 chart run` note shows the model, `correct/total`
 and the permalink. If GA6 rejects your token, a ⚠️ note asks you for a new `quizSign`.
 
+**Check and Save.** Submitting the chart is not enough: your official score is the latest *Save* of the whole exam
+page. So whenever your chart score goes up, the agent opens the page in headless Chromium, reloads your latest save,
+presses **Check all** and **Save**, and sends a 💾 note with the saved total. It drops the Save if it would lower
+any mark or empty any saved answer, and a ⚠️ note then asks you to save by hand. To try it without saving anything:
+```bash
+cd /opt/tds-agent && sudo -u tdsagent PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright .venv/bin/python -m agent.ga6_save --dry-run
+```
+Leave out `--dry-run` to save now. Set `GA6_QUIZ` if your exam page is not `tds-2026-09-ga6`.
+
 The exam endpoints (`/night-chart-status`, `/questionData`, `/night-chart-submit`) and the question id are the
 ones used in the Sep 2026 term. If the course changes them, update `agent/ga6.py`.
 
@@ -168,7 +178,7 @@ All settings live in `/opt/tds-agent/.env` on the VM. `.env.example` lists them 
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | yes | Primary LLM; default AI Pipe, `gpt-5.4-mini` |
 | `GOOGLE_API_KEY`, `GOOGLE_MODEL`, `GOOGLE_RPM`, `GOOGLE_REASONING` | recommended | Google AI Studio fallback |
 | `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_EFFORT` | no | Optional second fallback |
-| `GA6_EMAIL`, `GA6_QUIZSIGN`, `GA6_BASE`, `GA6_POLL_S` | for GA6 | GA6 sign-in and polling |
+| `GA6_EMAIL`, `GA6_QUIZSIGN`, `GA6_BASE`, `GA6_QUIZ`, `GA6_POLL_S` | for GA6 | GA6 sign-in, exam page and polling |
 | `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_BRANCH` | for GA6 | Where the chart report is published |
 | `MAX_STEPS`, `RUN_TIMEOUT_S`, `CMD_TIMEOUT_S` | no | Limits per run |
 | `REPORT_TO_SAVED_MESSAGES` | no | Run notes to Saved Messages (default `true`) |
